@@ -45,3 +45,6 @@ jobs:
 
       - name: 'Unit tests'
         run: Build/Scripts/runTests.sh -p ${{ matrix.php }} -s unit
+
+      - name: 'Functional tests'
+        run: Build/Scripts/runTests.sh -p ${{ matrix.php }} -s functional

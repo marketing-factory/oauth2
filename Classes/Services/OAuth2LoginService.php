@@ -108,9 +108,16 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
         // Check if $this->resourceServer is already instantiated
         // (this indicates that we were previously in the getUser() function)
         if ($userRecord['oauth_identifier'] !== '' && $this->resourceServer instanceof AbstractResourceServer) {
-            $resourceOwner = $this->getResourceOwner($this->accessToken);
+            $resourceOwner = $this->accessToken instanceof AccessToken
+                ? $this->getResourceOwner($this->accessToken)
+                : null;
 
-            if ($this->accessToken instanceof AccessToken && $this->resourceServer->userIsActive($resourceOwner)) {
+            if (
+                $resourceOwner instanceof ResourceOwnerInterface
+                // the record must belong to the OAuth account that is logging in
+                && hash_equals($userRecord['oauth_identifier'], $this->resourceServer->getOAuthIdentifier($resourceOwner))
+                && $this->resourceServer->userIsActive($resourceOwner)
+            ) {
                 $event = $this->eventDispatcher->dispatch(new UserLoginAttempted($resourceOwner, $userRecord));
                 if (!$event->isDenied()) {
                     $result = 200;
@@ -207,21 +214,38 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
         $record = $this->findUserByOauthIdentifier($user);
 
         if ($record === null || $record === []) {
-            // previous user record by gitlab id not found, find by username and email
+            // Username and e-mail are chosen by the account holder at the provider and
+            // are no proof of identity, so existing users are only linked on explicit opt-in
             $record = $this->findUserByUsernameOrEmail($user);
+
+            if ($record !== null && $record !== []) {
+                $linkedTo = (string)($record['oauth_identifier'] ?? '');
+                $linkingEnabled = (bool)($this->extensionConfig['linkExistingUsers'] ?? false);
+                if ($linkedTo !== '' || !$linkingEnabled) {
+                    $this->logger->warning(
+                        sprintf(
+                            'Refused to link OAuth account "%s" to existing user "%s": %s',
+                            $this->resourceServer->getOAuthIdentifier($user),
+                            $record['username'],
+                            $linkedTo !== ''
+                                ? sprintf('the user is already linked to OAuth account "%s"', $linkedTo)
+                                : 'linking of existing users is disabled (extension setting "linkExistingUsers")'
+                        )
+                    );
+                    return null;
+                }
+            }
         }
 
         if ($record !== null && $record !== []) {
             // previous user record found
             $this->updateFoundUser($user, $record);
-        } else {
-            // previous user record not found, insert a new record
-            $this->createUser($user);
-
-            $record = $this->findUserByUsername($this->resourceServer->getUsernameFromUser($user));
+            return $this->findUserByOauthIdentifier($user);
         }
+        // previous user record not found, insert a new record
+        $this->createUser($user);
 
-        return $record;
+        return $this->findUserByOauthIdentifier($user);
     }
 
     protected function findUserByUsername(string $username): ?array
@@ -272,20 +296,23 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
     protected function findUserByUsernameOrEmail(ResourceOwnerInterface $user): ?array
     {
         $queryBuilder = $this->getQueryBuilderForTable($this->authInfo['db_user']['table']);
+
+        // an empty value must never match users that have no username or e-mail
+        $identities = [];
+        foreach (['username' => $this->resourceServer->getUsernameFromUser($user), 'email' => $this->resourceServer->getEmailFromUser($user)] as $column => $value) {
+            if (trim($value) !== '') {
+                $identities[] = $queryBuilder->expr()->eq($column, $queryBuilder->createNamedParameter($value));
+            }
+        }
+        if ($identities === []) {
+            return [];
+        }
+
         $result = $queryBuilder
             ->select('*')
             ->from($this->authInfo['db_user']['table'])
             ->where(
-                $queryBuilder->expr()->or(
-                    $queryBuilder->expr()->eq(
-                        'username',
-                        $queryBuilder->createNamedParameter($this->resourceServer->getUsernameFromUser($user))
-                    ),
-                    $queryBuilder->expr()->eq(
-                        'email',
-                        $queryBuilder->createNamedParameter($this->resourceServer->getEmailFromUser($user))
-                    )
-                ),
+                $queryBuilder->expr()->or(...$identities),
                 ...array_filter([
                     QueryHelper::stripLogicalOperatorPrefix($this->authInfo['db_user']['check_pid_clause'] ?? ''),
                     $this->authInfo['db_user']['enable_clause'] ?? '',
@@ -310,7 +337,7 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
             'starttime' => 0,
             'endtime' => 0,
             'oauth_identifier' => $this->resourceServer->getOAuthIdentifier($user),
-            'password' => $saltingInstance->getHashedPassword(md5(uniqid())),
+            'password' => $saltingInstance->getHashedPassword(bin2hex(random_bytes(32))),
             'realName' => $this->generateRealName($this->extensionConfig['backendUserRealNameFormat'] ?? '%name%', $user->toArray()),
         ];
 

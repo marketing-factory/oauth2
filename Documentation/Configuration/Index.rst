@@ -89,3 +89,45 @@ The first argument passed to your provider will be:
        'yourarg' => 'somevalue',
        // ...
    ];
+
+
+.. _configuration-behaviour-change:
+
+Behaviour change: linking of existing backend users and Keycloak administrators
+-------------------------------------------------------------------------------
+
+Since version 4.4.1 the extension no longer trusts the username or e-mail address supplied by the OAuth provider
+as proof of identity. Depending on your setup you need to adapt your configuration.
+
+**Existing backend users are not linked automatically anymore**
+
+Previously, the first login of an OAuth account linked it to an existing backend user with the same username or
+e-mail address. Many providers let their users choose or change these values, so this allowed taking over
+existing accounts. Now:
+
+* A user is only logged in if the backend user is linked to exactly the OAuth account that signed in.
+* Existing backend users are only linked by username or e-mail address if the extension setting
+  ``linkExistingUsers`` is enabled (disabled by default). Enable it only if your provider guarantees that users
+  can neither choose nor change their username and e-mail address.
+* A backend user that is already linked to another OAuth account is never linked again.
+* Empty usernames and e-mail addresses never match an existing user.
+* Refused logins are logged as warnings.
+
+Users that were linked before the update are not affected. Check ``be_users.oauth_identifier`` for accounts that
+existed before OAuth was enabled: any value there means the account was linked by username or e-mail address.
+
+**Keycloak: administrators require an** ``isAdmin`` **callable**
+
+The Keycloak provider used to create every user as backend administrator unless an ``isAdmin`` callable was
+configured. Now nobody is administrator without it. The callable receives the groups of the Keycloak user and
+returns whether the user is an administrator:
+
+.. code-block:: php
+
+   'isAdmin' => static fn(array $groups): bool => in_array('typo3-admins', $groups, true),
+
+.. warning::
+
+   If ``overrideUser`` is enabled, the administrator flag is rewritten on every login. Keycloak users that
+   are administrators only because of the former default lose their administrator rights at their next login.
+   Configure ``isAdmin`` before updating.

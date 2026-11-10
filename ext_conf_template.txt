@@ -6,3 +6,6 @@ overrideUser = 0
 
 # cat=gitlab; type=string; label=Backend user "realName" format string: Any string-able GitLab user attribute possible. Enclose in %. Example: "%name% - %id%". Optional groups are enclosed within braces. Example: "%name% - %id% (%work_information%)"
 backendUserRealNameFormat = %name%
+
+# cat=gitlab; type=boolean; label=link existing users: Link an OAuth account to an existing backend user with the same username or e-mail. Only enable this if the provider guarantees that users can neither choose nor change their username and e-mail address. Users that are already linked to another OAuth account are never linked again.
+linkExistingUsers = 0

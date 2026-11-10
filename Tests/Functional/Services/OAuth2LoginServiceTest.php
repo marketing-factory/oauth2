@@ -1,0 +1,262 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is part of the package mfc/oauth2.
+ *
+ * For the full copyright and license information, please read the
+ * LICENSE file that was distributed with this source code.
+ */
+
+namespace Mfc\OAuth2\Tests\Functional\Services;
+
+use Mfc\OAuth2\ResourceServer\Registry;
+use Mfc\OAuth2\Services\OAuth2LoginService;
+use Mfc\OAuth2\Tests\Functional\Fixtures\StubbedKeycloak;
+use PHPUnit\Framework\Attributes\Test;
+use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Log\NullLogger;
+use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
+use TYPO3\CMS\Core\Configuration\ExtensionConfiguration;
+use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
+use TYPO3\CMS\Core\Database\ConnectionPool;
+use TYPO3\CMS\Core\Http\NormalizedParams;
+use TYPO3\CMS\Core\Http\ServerRequest;
+use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
+
+/**
+ * Runs the real login service and the real Keycloak resource server against a
+ * real database. Only the two HTTP calls to the provider are stubbed.
+ */
+final class OAuth2LoginServiceTest extends FunctionalTestCase
+{
+    protected array $coreExtensionsToLoad = ['beuser'];
+
+    protected array $testExtensionsToLoad = ['mfc/oauth2'];
+
+    protected array $configurationToUseInTestInstance = [
+        'EXTENSIONS' => [
+            'oauth2' => [
+                'overrideUser' => '0',
+                'linkExistingUsers' => '0',
+                'backendUserRealNameFormat' => '%name%',
+            ],
+        ],
+    ];
+
+    /**
+     * @param array<string, mixed> $extensionConfiguration
+     */
+    private function registerKeycloak(?callable $isAdmin = null, array $extensionConfiguration = []): void
+    {
+        $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['oauth2'] = array_merge(
+            $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['oauth2'],
+            $extensionConfiguration
+        );
+        Registry::addServer('keycloak', 'Login with Keycloak', StubbedKeycloak::class, [
+            'enabled' => true,
+            'arguments' => [
+                'authServerUrl' => 'https://sso.example.com',
+                'realm' => 'example',
+                'clientId' => 'typo3',
+                'clientSecret' => 'secret',
+                'groupMapping' => null,
+                'isAdmin' => $isAdmin,
+            ],
+        ]);
+    }
+
+    /**
+     * Mirrors one login request of the core authentication loop: getUser(), then authUser().
+     *
+     * @param array<string, mixed> $profile what the provider returns for the account that logs in
+     * @return array{record: ?array, result: int}
+     */
+    private function login(array $profile): array
+    {
+        StubbedKeycloak::$profile = $profile;
+
+        $serverParams = ['HTTP_HOST' => 'example.com', 'HTTPS' => 'on', 'SCRIPT_NAME' => '/index.php'];
+        $request = (new ServerRequest('https://example.com/typo3/', 'GET', 'php://temp', [], $serverParams))
+            ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_BE)
+            ->withAttribute('normalizedParams', new NormalizedParams($serverParams, [], '/var/www/html/public/index.php', '/var/www/html/public/'))
+            ->withQueryParams([
+                'resource-server-identifier' => 'keycloak',
+                'state' => 'state',
+                'code' => 'code',
+                '__RequestToken' => 'token',
+            ])
+            ->withCookieParams(['typo3_oauth2_state' => 'state']);
+        $GLOBALS['TYPO3_REQUEST'] = $request;
+
+        // a new service instance per request, like the core creates one per authentication
+        $service = new OAuth2LoginService(
+            $this->get(ResponseFactoryInterface::class),
+            $this->get(ExtensionConfiguration::class),
+            $this->get(ConnectionPool::class),
+            $this->get(EventDispatcherInterface::class)
+        );
+        $service->setLogger(new NullLogger());
+        $service->initAuth(
+            'getUserBE',
+            ['status' => 'login'],
+            ['db_user' => [
+                'table' => 'be_users',
+                'username_column' => 'username',
+                'check_pid_clause' => '',
+                'enable_clause' => '',
+            ]],
+            $this->createMock(BackendUserAuthentication::class)
+        );
+
+        $record = $service->getUser();
+        return [
+            'record' => $record,
+            'result' => $record === null || $record === [] ? 100 : $service->authUser($record),
+        ];
+    }
+
+    private function createBackendUser(string $username, string $email, bool $admin, string $oauthIdentifier = ''): int
+    {
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable('be_users');
+        $connection->insert('be_users', [
+            'username' => $username,
+            'email' => $email,
+            'admin' => (int)$admin,
+            'password' => 'not-a-valid-hash',
+            'oauth_identifier' => $oauthIdentifier,
+        ]);
+        return (int)$connection->lastInsertId();
+    }
+
+    private function fetchBackendUser(int $uid): array
+    {
+        return $this->get(ConnectionPool::class)->getConnectionForTable('be_users')
+            ->select(['*'], 'be_users', ['uid' => $uid])
+            ->fetchAssociative();
+    }
+
+    private function countBackendUsers(): int
+    {
+        return (int)$this->get(ConnectionPool::class)->getConnectionForTable('be_users')
+            ->count('*', 'be_users', []);
+    }
+
+    #[Test]
+    public function userLinkedToHisOwnAccountCanLogIn(): void
+    {
+        $this->registerKeycloak();
+        $uid = $this->createBackendUser('alice', 'alice@example.com', true, 'keycloak|alice-sub');
+
+        $login = $this->login(['sub' => 'alice-sub', 'preferred_username' => 'alice', 'email' => 'alice@example.com']);
+
+        self::assertSame(200, $login['result']);
+        self::assertSame($uid, (int)$login['record']['uid']);
+    }
+
+    #[Test]
+    public function linkedAdminCannotBeTakenOverByMatchingEmail(): void
+    {
+        $this->registerKeycloak();
+        $uid = $this->createBackendUser('alice', 'alice@example.com', true, 'keycloak|alice-sub');
+
+        $login = $this->login(['sub' => 'eve-sub', 'preferred_username' => 'eve', 'email' => 'alice@example.com']);
+
+        self::assertSame(100, $login['result']);
+        self::assertSame('keycloak|alice-sub', $this->fetchBackendUser($uid)['oauth_identifier']);
+        self::assertSame(1, $this->countBackendUsers());
+    }
+
+    #[Test]
+    public function unlinkedAdminCannotBeTakenOverByMatchingUsername(): void
+    {
+        $this->registerKeycloak();
+        $uid = $this->createBackendUser('admin', 'admin@example.com', true);
+
+        // the report needed two attempts: the first one stored the link, the second one logged in
+        $first = $this->login(['sub' => 'eve-sub', 'preferred_username' => 'admin', 'email' => 'eve@example.com']);
+        $second = $this->login(['sub' => 'eve-sub', 'preferred_username' => 'admin', 'email' => 'eve@example.com']);
+
+        self::assertSame(100, $first['result']);
+        self::assertSame(100, $second['result']);
+        self::assertSame('', $this->fetchBackendUser($uid)['oauth_identifier']);
+        self::assertSame(1, $this->countBackendUsers());
+    }
+
+    #[Test]
+    public function unlinkedUserIsLinkedWhenLinkingIsEnabled(): void
+    {
+        $this->registerKeycloak(null, ['linkExistingUsers' => '1']);
+        $uid = $this->createBackendUser('alice', 'alice@example.com', false);
+
+        $login = $this->login(['sub' => 'alice-sub', 'preferred_username' => 'alice', 'email' => 'alice@example.com']);
+
+        self::assertSame(200, $login['result']);
+        self::assertSame($uid, (int)$login['record']['uid']);
+        self::assertSame('keycloak|alice-sub', $this->fetchBackendUser($uid)['oauth_identifier']);
+    }
+
+    #[Test]
+    public function linkedUserIsNeverRelinkedEvenWhenLinkingIsEnabled(): void
+    {
+        $this->registerKeycloak(null, ['linkExistingUsers' => '1']);
+        $uid = $this->createBackendUser('alice', 'alice@example.com', true, 'keycloak|alice-sub');
+
+        $login = $this->login(['sub' => 'eve-sub', 'preferred_username' => 'eve', 'email' => 'alice@example.com']);
+
+        self::assertSame(100, $login['result']);
+        self::assertSame('keycloak|alice-sub', $this->fetchBackendUser($uid)['oauth_identifier']);
+    }
+
+    #[Test]
+    public function accountWithItsOwnUsernameAndEmailGetsItsOwnNonAdminUser(): void
+    {
+        $this->registerKeycloak(static fn(array $groups): bool => in_array('typo3-admins', $groups, true));
+        $aliceUid = $this->createBackendUser('alice', 'alice@example.com', true, 'keycloak|alice-sub');
+
+        $login = $this->login(['sub' => 'bob-sub', 'preferred_username' => 'bob', 'email' => 'bob@example.com']);
+
+        self::assertSame(200, $login['result']);
+        self::assertNotSame($aliceUid, (int)$login['record']['uid']);
+        self::assertSame('bob', $login['record']['username']);
+        self::assertSame(0, (int)$login['record']['admin']);
+    }
+
+    #[Test]
+    public function emptyEmailDoesNotMatchUsersWithoutEmail(): void
+    {
+        $this->registerKeycloak(null, ['linkExistingUsers' => '1']);
+        $uid = $this->createBackendUser('cli_user', '', true);
+
+        $login = $this->login(['sub' => 'eve-sub', 'preferred_username' => 'eve', 'email' => '']);
+
+        self::assertSame(200, $login['result']);
+        self::assertNotSame($uid, (int)$login['record']['uid']);
+        self::assertSame('', $this->fetchBackendUser($uid)['oauth_identifier']);
+    }
+
+    #[Test]
+    public function keycloakUserIsNoAdminWithoutIsAdminCallable(): void
+    {
+        $this->registerKeycloak();
+
+        $login = $this->login(['sub' => 'bob-sub', 'preferred_username' => 'bob', 'email' => 'bob@example.com', 'groups' => []]);
+
+        self::assertSame(200, $login['result']);
+        self::assertSame(0, (int)$login['record']['admin']);
+    }
+
+    #[Test]
+    public function keycloakAdminStatusIsDecidedByIsAdminCallable(): void
+    {
+        $this->registerKeycloak(static fn(array $groups): bool => in_array('typo3-admins', $groups, true));
+
+        $admin = $this->login(['sub' => 'a-sub', 'preferred_username' => 'a', 'email' => 'a@example.com', 'groups' => ['typo3-admins']]);
+        $other = $this->login(['sub' => 'b-sub', 'preferred_username' => 'b', 'email' => 'b@example.com', 'groups' => []]);
+
+        self::assertSame(1, (int)$admin['record']['admin']);
+        self::assertSame(0, (int)$other['record']['admin']);
+    }
+}

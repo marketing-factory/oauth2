@@ -219,7 +219,7 @@ class GitLab extends AbstractResourceServer
         if (!is_array($currentRecord)) {
             $currentRecord = [
                 'pid' => 0,
-                'password' => $saltingInstance->getHashedPassword(md5(uniqid())),
+                'password' => $saltingInstance->getHashedPassword(bin2hex(random_bytes(32))),
             ];
         }
 

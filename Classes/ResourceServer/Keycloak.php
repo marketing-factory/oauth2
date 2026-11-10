@@ -44,7 +44,7 @@ class Keycloak extends AbstractResourceServer
         $this->mapKeycloakGroups = is_callable($arguments['groupMapping'])
             ? $arguments['groupMapping']
             : static fn(array $groups): array => [];
-        $this->isAdmin = is_callable($arguments['isAdmin'])
+        $this->isAdmin = is_callable($arguments['isAdmin'] ?? null)
             ? $arguments['isAdmin']
             : null;
 
@@ -93,7 +93,12 @@ class Keycloak extends AbstractResourceServer
 
     public function userShouldBeAdmin(ResourceOwnerInterface $user): bool
     {
-        return true;
+        // admin rights are granted only through an explicitly configured callable
+        if (!is_callable($this->isAdmin)) {
+            return false;
+        }
+
+        return (bool)call_user_func($this->isAdmin, $user->toArray()['groups'] ?? []);
     }
 
     public function userExpiresAt(ResourceOwnerInterface $user): ?\DateTime
@@ -150,7 +155,7 @@ class Keycloak extends AbstractResourceServer
         if (!is_array($currentRecord)) {
             $currentRecord = [
                 'pid' => 0,
-                'password' => $saltingInstance->getHashedPassword(md5(uniqid())),
+                'password' => $saltingInstance->getHashedPassword(bin2hex(random_bytes(32))),
             ];
         }
 
