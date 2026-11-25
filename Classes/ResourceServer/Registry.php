@@ -69,12 +69,25 @@ class Registry
         }
 
         $entry = &self::$registry[$identifier];
+        if (!$entry['enabled']) {
+            $message = sprintf('ResourceServer "%s" is registered but not enabled', $identifier);
+            throw new NotRegisteredException($message, 1795527060);
+        }
+
         $entry['instance'] ??= GeneralUtility::makeInstance(
             $entry['className'],
             $entry['options']['arguments']
         );
 
         return $entry['instance'];
+    }
+
+    /**
+     * @internal for tests
+     */
+    public static function reset(): void
+    {
+        self::$registry = [];
     }
 
     public static function getAvailableResourceServers(): array

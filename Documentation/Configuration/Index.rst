@@ -131,3 +131,9 @@ returns whether the user is an administrator:
    If ``overrideUser`` is enabled, the administrator flag is rewritten on every login. Keycloak users that
    are administrators only because of the former default lose their administrator rights at their next login.
    Configure ``isAdmin`` before updating.
+
+**Disabled resource servers cannot be used for logins**
+
+A resource server registered with ``'enabled' => false`` (or without the ``enabled`` option, which defaults to
+``false``) used to be hidden on the login screen only. Logging in with it by calling the login URL directly still
+worked. Now such logins are refused. Servers you rely on must be registered with ``'enabled' => true``.

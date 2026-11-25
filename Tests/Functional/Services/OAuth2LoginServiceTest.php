@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace Mfc\OAuth2\Tests\Functional\Services;
 
+use Mfc\OAuth2\Exceptions\NotRegisteredException;
 use Mfc\OAuth2\ResourceServer\Registry;
 use Mfc\OAuth2\Services\OAuth2LoginService;
 use Mfc\OAuth2\Tests\Functional\Fixtures\StubbedKeycloak;
@@ -49,14 +50,14 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
     /**
      * @param array<string, mixed> $extensionConfiguration
      */
-    private function registerKeycloak(?callable $isAdmin = null, array $extensionConfiguration = []): void
+    private function registerKeycloak(?callable $isAdmin = null, array $extensionConfiguration = [], bool $enabled = true): void
     {
         $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['oauth2'] = array_merge(
             $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['oauth2'],
             $extensionConfiguration
         );
         Registry::addServer('keycloak', 'Login with Keycloak', StubbedKeycloak::class, [
-            'enabled' => true,
+            'enabled' => $enabled,
             'arguments' => [
                 'authServerUrl' => 'https://sso.example.com',
                 'realm' => 'example',
@@ -258,5 +259,34 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
 
         self::assertSame(1, (int)$admin['record']['admin']);
         self::assertSame(0, (int)$other['record']['admin']);
+    }
+
+    #[Test]
+    public function disabledResourceServerIsHiddenAndCannotBeUsedToLogIn(): void
+    {
+        $this->registerKeycloak(null, [], false);
+        $uid = $this->createBackendUser('alice', 'alice@example.com', true, 'keycloak|alice-sub');
+        $before = $this->countBackendUsers();
+
+        // a user that is already linked cannot log in ...
+        $linked = $this->login(['sub' => 'alice-sub', 'preferred_username' => 'alice', 'email' => 'alice@example.com']);
+        // ... and neither is a new user created
+        $new = $this->login(['sub' => 'bob-sub', 'preferred_username' => 'bob', 'email' => 'bob@example.com']);
+
+        self::assertSame([], Registry::getAvailableResourceServers());
+        self::assertSame(100, $linked['result']);
+        self::assertSame(100, $new['result']);
+        self::assertSame($before, $this->countBackendUsers());
+        self::assertSame($uid, (int)$this->fetchBackendUser($uid)['uid']);
+    }
+
+    #[Test]
+    public function disabledResourceServerThrowsWhenRequestedFromRegistry(): void
+    {
+        $this->registerKeycloak(null, [], false);
+
+        $this->expectException(NotRegisteredException::class);
+        $this->expectExceptionCode(1795527060);
+        Registry::getResourceServerInstance('keycloak');
     }
 }
