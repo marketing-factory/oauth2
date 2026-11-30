@@ -21,6 +21,7 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Log\NullLogger;
 use TYPO3\CMS\Core\Configuration\ExtensionConfiguration;
+use TYPO3\CMS\Core\Crypto\PasswordHashing\PasswordHashFactory;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\TestingFramework\Core\Unit\UnitTestCase;
 
@@ -48,7 +49,8 @@ final class OAuth2LoginServiceTest extends UnitTestCase
             $this->createMock(ResponseFactoryInterface::class),
             $extensionConfiguration,
             $this->createMock(ConnectionPool::class),
-            $dispatcher
+            $dispatcher,
+            $this->createMock(PasswordHashFactory::class)
         ) extends OAuth2LoginService {
             public array $created = [];
             public array $updated = [];
