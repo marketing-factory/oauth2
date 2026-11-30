@@ -55,6 +55,7 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
         ExtensionConfiguration $extensionConfiguration,
         private readonly ConnectionPool $connectionPool,
         private readonly EventDispatcherInterface $eventDispatcher,
+        private readonly PasswordHashFactory $passwordHashFactory,
     ) {
         $this->extensionConfig = $extensionConfiguration->get('oauth2');
     }
@@ -326,7 +327,7 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
     protected function createUser(ResourceOwnerInterface $user): void
     {
         $loginType = ApplicationType::fromRequest($this->getRequest())->isBackend() ? 'BE' : 'FE';
-        $saltingInstance = GeneralUtility::makeInstance(PasswordHashFactory::class)
+        $saltingInstance = $this->passwordHashFactory
             ->getDefaultHashInstance($loginType);
 
         $record = [
