@@ -22,6 +22,7 @@ use Psr\Log\NullLogger;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Configuration\ExtensionConfiguration;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
+use TYPO3\CMS\Core\Crypto\PasswordHashing\PasswordHashFactory;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Http\NormalizedParams;
 use TYPO3\CMS\Core\Http\ServerRequest;
@@ -97,7 +98,8 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
             $this->get(ResponseFactoryInterface::class),
             $this->get(ExtensionConfiguration::class),
             $this->get(ConnectionPool::class),
-            $this->get(EventDispatcherInterface::class)
+            $this->get(EventDispatcherInterface::class),
+            $this->get(PasswordHashFactory::class)
         );
         $service->setLogger(new NullLogger());
         $service->initAuth(
