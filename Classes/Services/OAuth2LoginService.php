@@ -84,6 +84,13 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
             return null;
         }
 
+        // "enableBackendLogin" switches the OAuth2 backend login off as a whole. ext_localconf.php
+        // then does not register the login provider, so logins started directly by URL must not
+        // be accepted either. Same cast as in ext_localconf.php, so both always agree.
+        if (!(bool)($this->extensionConfig['enableBackendLogin'] ?? false)) {
+            return null;
+        }
+
         $request = $this->getRequest();
 
         if (!$this->initializeResourceServer($request) instanceof AbstractResourceServer) {
