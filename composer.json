@@ -50,6 +50,7 @@
 	"require-dev": {
 		"ergebnis/composer-normalize": "^2.51",
 		"friendsofphp/php-cs-fixer": "^3.95.1",
+		"phpstan/phpstan": "~2.3.0",
 		"phpunit/phpunit": "^11.0 || ^12.0 || ^13.0",
 		"rector/rector": "~2.8.0",
 		"ssch/typo3-rector": "^3.6",
