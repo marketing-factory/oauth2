@@ -17,6 +17,7 @@ jobs:
           - '8.3'
           - '8.4'
           - '8.5'
+          - '8.6'
 
     steps:
       - name: 'Checkout'
@@ -35,6 +36,8 @@ jobs:
         run: Build/Scripts/runTests.sh -p ${{ matrix.php }} -s composerNormalize -n
 
       - name: 'CGL'
+        # PHP CS Fixer supports PHP syntax only up to 8.5; the result does not depend on the PHP version
+        if: matrix.php != '8.6'
         run: Build/Scripts/runTests.sh -p ${{ matrix.php }} -s cgl -n
 
       - name: 'Run Rector'
