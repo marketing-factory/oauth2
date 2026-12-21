@@ -22,6 +22,9 @@ services:
   Mfc\OAuth2\DataHandler\IdentityGuard:
     public: true
 
+  Mfc\OAuth2\Controller\IdentityController:
+    public: true
+
   Mfc\OAuth2\EventListener\MarkSessionFreshListener:
     tags:
       - name: event.listener
