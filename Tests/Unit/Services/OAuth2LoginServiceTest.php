@@ -14,6 +14,8 @@ namespace Mfc\OAuth2\Tests\Unit\Services;
 use League\OAuth2\Client\Provider\GenericResourceOwner;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 use League\OAuth2\Client\Token\AccessToken;
+use Mfc\OAuth2\Domain\IdentityRepository;
+use Mfc\OAuth2\Identity\LoginIdentityTracker;
 use Mfc\OAuth2\ResourceServer\GitLab;
 use Mfc\OAuth2\Services\OAuth2LoginService;
 use PHPUnit\Framework\Attributes\Test;
@@ -29,9 +31,15 @@ final class OAuth2LoginServiceTest extends UnitTestCase
 {
     private GitLab $resourceServer;
 
+    private IdentityRepository $repository;
+
+    private LoginIdentityTracker $tracker;
+
     protected function setUp(): void
     {
         parent::setUp();
+        $this->repository = $this->createMock(IdentityRepository::class);
+        $this->tracker = new LoginIdentityTracker();
         $this->resourceServer = $this->createMock(GitLab::class);
         $this->resourceServer->method('getOAuthIdentifier')
             ->willReturnCallback(static fn(ResourceOwnerInterface $user): string => 'gitlab|' . $user->getId());
@@ -50,7 +58,9 @@ final class OAuth2LoginServiceTest extends UnitTestCase
             $extensionConfiguration,
             $this->createMock(ConnectionPool::class),
             $dispatcher,
-            $this->createMock(PasswordHashFactory::class)
+            $this->createMock(PasswordHashFactory::class),
+            $this->repository,
+            $this->tracker
         ) extends OAuth2LoginService {
             public array $created = [];
             public array $updated = [];
@@ -67,7 +77,7 @@ final class OAuth2LoginServiceTest extends UnitTestCase
             {
                 $identifier = $this->server->getOAuthIdentifier($user);
                 foreach ([...$this->updated, ...$this->created] as $record) {
-                    if ($record['oauth_identifier'] === $identifier) {
+                    if ($record['identifier'] === $identifier) {
                         return $record;
                     }
                 }
@@ -81,12 +91,12 @@ final class OAuth2LoginServiceTest extends UnitTestCase
 
             protected function updateFoundUser(ResourceOwnerInterface $user, array $record): void
             {
-                $this->updated[] = [...$record, 'oauth_identifier' => $this->server->getOAuthIdentifier($user)];
+                $this->updated[] = [...$record, 'identifier' => $this->server->getOAuthIdentifier($user)];
             }
 
             protected function createUser(ResourceOwnerInterface $user): void
             {
-                $this->created[] = ['uid' => 99, 'oauth_identifier' => $this->server->getOAuthIdentifier($user)];
+                $this->created[] = ['uid' => 99, 'identifier' => $this->server->getOAuthIdentifier($user)];
             }
 
             protected function getResourceOwner(AccessToken $accessToken): ?ResourceOwnerInterface
@@ -104,7 +114,7 @@ final class OAuth2LoginServiceTest extends UnitTestCase
     #[Test]
     public function existingUserIsNotLinkedByDefault(): void
     {
-        $service = $this->createService([], ['uid' => 1, 'username' => 'alice', 'oauth_identifier' => '']);
+        $service = $this->createService([], ['uid' => 1, 'username' => 'alice']);
 
         self::assertNull($service->link(new GenericResourceOwner(['id' => 'eve'], 'id')));
         self::assertSame([], $service->updated);
@@ -114,7 +124,8 @@ final class OAuth2LoginServiceTest extends UnitTestCase
     #[Test]
     public function userLinkedToAnotherAccountIsNeverRelinked(): void
     {
-        $service = $this->createService(['linkExistingUsers' => 1], ['uid' => 1, 'username' => 'alice', 'oauth_identifier' => 'gitlab|alice']);
+        $this->repository->method('countByUser')->willReturn(1);
+        $service = $this->createService(['linkExistingUsers' => 1], ['uid' => 1, 'username' => 'alice']);
 
         self::assertNull($service->link(new GenericResourceOwner(['id' => 'eve'], 'id')));
         self::assertSame([], $service->updated);
@@ -123,21 +134,39 @@ final class OAuth2LoginServiceTest extends UnitTestCase
     #[Test]
     public function existingUserIsLinkedWhenEnabled(): void
     {
-        $service = $this->createService(['linkExistingUsers' => 1], ['uid' => 1, 'username' => 'alice', 'oauth_identifier' => '']);
+        $service = $this->createService(['linkExistingUsers' => 1], ['uid' => 1, 'username' => 'alice']);
 
         $record = $service->link(new GenericResourceOwner(['id' => 'alice'], 'id'));
 
-        self::assertSame('gitlab|alice', $record['oauth_identifier']);
+        self::assertSame('gitlab|alice', $record['identifier']);
     }
 
     #[Test]
     public function recordOfAnotherOAuthAccountIsNotAuthenticated(): void
     {
+        $this->repository->method('findByIdentifier')->willReturnCallback(
+            static fn(string $identifier): ?array => $identifier === 'gitlab|eve' ? ['uid' => 7, 'be_user' => 2] : null
+        );
         $service = $this->createService([], null);
         $service->owner = new GenericResourceOwner(['id' => 'eve'], 'id');
         (new \ReflectionProperty(OAuth2LoginService::class, 'accessToken'))->setValue($service, new AccessToken(['access_token' => 'x']));
 
-        self::assertSame(100, $service->authUser(['uid' => 1, 'oauth_identifier' => 'gitlab|alice']));
-        self::assertSame(200, $service->authUser(['uid' => 2, 'oauth_identifier' => 'gitlab|eve']));
+        // eve is linked to user 2 only
+        self::assertSame(100, $service->authUser(['uid' => 1]));
+        self::assertNull($this->tracker->consume(1));
+        self::assertSame(200, $service->authUser(['uid' => 2]));
+        // the login remembers which identity it used
+        self::assertSame(7, $this->tracker->consume(2));
+    }
+
+    #[Test]
+    public function unlinkedOAuthAccountIsNotAuthenticated(): void
+    {
+        $this->repository->method('findByIdentifier')->willReturn(null);
+        $service = $this->createService([], null);
+        $service->owner = new GenericResourceOwner(['id' => 'eve'], 'id');
+        (new \ReflectionProperty(OAuth2LoginService::class, 'accessToken'))->setValue($service, new AccessToken(['access_token' => 'x']));
+
+        self::assertSame(100, $service->authUser(['uid' => 1]));
     }
 }

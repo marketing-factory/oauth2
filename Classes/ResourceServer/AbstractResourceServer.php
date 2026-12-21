@@ -13,6 +13,7 @@ namespace Mfc\OAuth2\ResourceServer;
 
 use Psr\Http\Message\ServerRequestInterface;
 use Symfony\Component\HttpFoundation\Cookie;
+use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Context\SecurityAspect;
 use TYPO3\CMS\Core\Http\ApplicationType;
@@ -32,6 +33,39 @@ abstract class AbstractResourceServer implements ResourceServerInterface
 
     protected const SECURE_PREFIX = '__Secure-';
 
+    /**
+     * Name of the backend route that receives the provider's redirect when an
+     * already logged-in user links an additional identity (not when logging in).
+     */
+    public const LINK_CALLBACK_ROUTE = 'oauth2_identity_link_callback';
+
+    /**
+     * Set from the "linkMode" argument. In link mode the redirect URI is the link callback
+     * route (no request token, no nonce cookie): the callback is protected by a state that
+     * is stored in the user's server-side session instead.
+     */
+    protected bool $linkMode = false;
+
+    protected string $providerName = '';
+
+    /**
+     * Generic name of this kind of provider, shown in the backend when the registration has no "displayName".
+     * Override it in implementations, e.g. "GitLab".
+     */
+    public static function getDefaultDisplayName(): string
+    {
+        $parts = explode('\\', static::class);
+        return end($parts);
+    }
+
+    /**
+     * Identifier the server is registered under, e.g. "keycloak". Stored with each linked identity.
+     */
+    public function getProviderName(): string
+    {
+        return $this->providerName;
+    }
+
     protected function getRedirectUri(
         string $resourceServerIdentifier,
         bool $withRequestToken = false,
@@ -39,6 +73,12 @@ abstract class AbstractResourceServer implements ResourceServerInterface
     ): array {
         $cookie = null;
         $requestTokenParameter = '';
+
+        if ($this->linkMode) {
+            $uri = (string)GeneralUtility::makeInstance(UriBuilder::class)
+                ->buildUriFromRoute(self::LINK_CALLBACK_ROUTE, [], UriBuilder::ABSOLUTE_URL);
+            return [$uri, null];
+        }
 
         if ($withRequestToken) {
             [$requestTokenParameter, $cookie] = $this->getRequestTokenParameter();

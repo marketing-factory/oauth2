@@ -8,7 +8,6 @@ declare(strict_types=1);
  * For the full copyright and license information, please read the
  * LICENSE file that was distributed with this source code.
  */
-
 use TYPO3\CMS\Core\Utility\ExtensionManagementUtility;
 
 /*
@@ -25,17 +24,37 @@ call_user_func(function (): void {
     $ll = 'LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:';
 
     $columns = [
-        'oauth_identifier' => [
+        'oauth_identities' => [
             'exclude' => 1,
-            'label' => $ll . 'columnLabel.oauth_identifier',
+            'label' => $ll . 'columnLabel.oauth_identities',
             'config' => [
-                'type' => 'input',
-                'readOnly' => 1,
+                'type' => 'inline',
+                'foreign_table' => 'tx_oauth2_identities',
+                'foreign_field' => 'be_user',
+                'maxitems' => 100,
+                'appearance' => [
+                    'collapseAll' => true,
+                    'expandSingle' => true,
+                    'useSortable' => false,
+                    'showNewRecordLink' => false,
+                    'showSynchronizationLink' => false,
+                    'showAllLocalizationLink' => false,
+                    'showPossibleLocalizationRecords' => false,
+                    'enabledControls' => [
+                        'info' => true,
+                        'new' => false,
+                        'dragdrop' => false,
+                        'sort' => false,
+                        'hide' => false,
+                        'delete' => true,
+                        'localize' => false,
+                    ],
+                ],
             ],
         ],
     ];
 
     ExtensionManagementUtility::addTCAcolumns('be_users', $columns);
-    ExtensionManagementUtility::addToAllTCAtypes('be_users', 'oauth_identifier');
+    ExtensionManagementUtility::addToAllTCAtypes('be_users', 'oauth_identities');
 
 });

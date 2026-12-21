@@ -21,7 +21,7 @@ interface ResourceServerInterface
     public function getOAuthProvider(string $requestToken = ''): AbstractProvider;
 
     /**
-     * @return array{0: string, 1: string, 2: Cookie}
+     * @return array{0: string, 1: string, 2: Cookie|null} authorization URL, state, nonce cookie (null in link mode)
      */
     public function getAuthorizationUrl(): array;
 

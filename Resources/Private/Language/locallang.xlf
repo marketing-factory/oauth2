@@ -6,6 +6,21 @@
             <trans-unit id="columnLabel.oauth_identifier">
                 <source>Identifier oAuth2 provider</source>
             </trans-unit>
+            <trans-unit id="columnLabel.oauth_identities">
+                <source>Linked OAuth2 identities</source>
+            </trans-unit>
+            <trans-unit id="table.identities">
+                <source>OAuth2 identity</source>
+            </trans-unit>
+            <trans-unit id="identities.provider">
+                <source>Provider</source>
+            </trans-unit>
+            <trans-unit id="identities.identifier">
+                <source>Identifier</source>
+            </trans-unit>
+            <trans-unit id="identities.last_login">
+                <source>Last login</source>
+            </trans-unit>
             <trans-unit id="columnLabel.gitlabGroup">
                 <source>Gitlab Usergroup Mapping</source>
             </trans-unit>
@@ -20,6 +35,87 @@
             </trans-unit>
             <trans-unit id="oauth2.login.error.description">
                 <source>Make sure to correctly log in at the external system.</source>
+            </trans-unit>
+            <trans-unit id="identities.module.title">
+                <source>OAuth2 identities</source>
+            </trans-unit>
+            <trans-unit id="identities.intro">
+                <source>These OAuth2 accounts can be used to log in as your backend user. Link an additional account, e.g. when your identity provider changes, and remove the old one afterwards. The account you remove must not be needed any more, and one account always has to remain.</source>
+            </trans-unit>
+            <trans-unit id="identities.none">
+                <source>No OAuth2 account is linked to your user.</source>
+            </trans-unit>
+            <trans-unit id="identities.current">
+                <source>used for this login</source>
+            </trans-unit>
+            <trans-unit id="identities.never">
+                <source>never</source>
+            </trans-unit>
+            <trans-unit id="identities.link.heading">
+                <source>Link another account</source>
+            </trans-unit>
+            <trans-unit id="identities.link.button">
+                <source>Link account at %s</source>
+            </trans-unit>
+            <trans-unit id="identities.unlink.button">
+                <source>Unlink</source>
+            </trans-unit>
+            <trans-unit id="identities.unlink.confirm">
+                <source>Unlink this account? It can no longer be used to log in.</source>
+            </trans-unit>
+            <trans-unit id="identities.unlink.last">
+                <source>The last remaining account cannot be unlinked.</source>
+            </trans-unit>
+            <trans-unit id="identities.stale">
+                <source>For security reasons accounts can only be linked or unlinked within %d minutes after logging in. Please log out and log in again first.</source>
+            </trans-unit>
+            <trans-unit id="identities.flash.linked">
+                <source>The account was linked.</source>
+            </trans-unit>
+            <trans-unit id="identities.flash.unlinked">
+                <source>The account was unlinked.</source>
+            </trans-unit>
+            <trans-unit id="identities.flash.failed">
+                <source>The change was not made</source>
+            </trans-unit>
+            <trans-unit id="identities.error.session_not_fresh">
+                <source>Your login is too old for this change. Please log in again and retry.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.flow_invalid">
+                <source>The request was invalid or has expired. Please start again.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.provider_failed">
+                <source>The identity provider did not confirm the account. Please try again.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.account_inactive">
+                <source>The account at the identity provider is not active.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.limit_reached">
+                <source>The maximum number of linked accounts is reached. Unlink one first.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.already_linked">
+                <source>This account is already linked to your user.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.owned_by_other">
+                <source>This account cannot be linked, it is already in use.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.denied">
+                <source>Linking this account is not permitted.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.not_found">
+                <source>The account was not found.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.last_identity">
+                <source>The last remaining account cannot be unlinked.</source>
+            </trans-unit>
+            <trans-unit id="identities.error.write_failed">
+                <source>The change could not be saved.</source>
+            </trans-unit>
+            <trans-unit id="usersettings.oauth_identities">
+                <source>OAuth2 identities</source>
+            </trans-unit>
+            <trans-unit id="usersettings.oauth_identities.manage">
+                <source>Manage linked accounts</source>
             </trans-unit>
         </body>
     </file>
