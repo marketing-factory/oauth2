@@ -19,8 +19,6 @@ use TYPO3\CMS\Core\Crypto\PasswordHashing\PasswordHashInterface;
 
 class Keycloak extends AbstractResourceServer
 {
-    private readonly string $providerName;
-
     private AbstractProvider $oauthProvider;
 
     private readonly array $oauthProviderConfiguration;
@@ -48,6 +46,7 @@ class Keycloak extends AbstractResourceServer
             ? $arguments['isAdmin']
             : null;
 
+        $this->linkMode = (bool)($arguments['linkMode'] ?? false);
         [$redirectUri] = $this->getRedirectUri($this->providerName);
         $this->oauthProviderConfiguration = [
             'authServerUrl' => $arguments['authServerUrl'],
@@ -58,6 +57,11 @@ class Keycloak extends AbstractResourceServer
         ];
 
         $this->oauthProvider = new KeycloakOAuthProvider($this->oauthProviderConfiguration);
+    }
+
+    public static function getDefaultDisplayName(): string
+    {
+        return 'Keycloak';
     }
 
     public function getOAuthProvider(string $requestToken = ''): AbstractProvider

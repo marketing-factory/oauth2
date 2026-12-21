@@ -11,10 +11,13 @@ declare(strict_types=1);
 
 namespace Mfc\OAuth2\Services;
 
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 use League\OAuth2\Client\Token\AccessToken;
+use Mfc\OAuth2\Domain\IdentityRepository;
 use Mfc\OAuth2\Event\UserLoginAttempted;
 use Mfc\OAuth2\Event\UserProfileUpdated;
+use Mfc\OAuth2\Identity\LoginIdentityTracker;
 use Mfc\OAuth2\ResourceServer\AbstractResourceServer;
 use Mfc\OAuth2\ResourceServer\Registry;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -56,6 +59,8 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
         private readonly ConnectionPool $connectionPool,
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly PasswordHashFactory $passwordHashFactory,
+        private readonly IdentityRepository $identityRepository,
+        private readonly LoginIdentityTracker $loginIdentityTracker,
     ) {
         $this->extensionConfig = $extensionConfiguration->get('oauth2');
     }
@@ -118,20 +123,25 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
 
         // Check if $this->resourceServer is already instantiated
         // (this indicates that we were previously in the getUser() function)
-        if ($userRecord['oauth_identifier'] !== '' && $this->resourceServer instanceof AbstractResourceServer) {
+        if ($this->resourceServer instanceof AbstractResourceServer) {
             $resourceOwner = $this->accessToken instanceof AccessToken
                 ? $this->getResourceOwner($this->accessToken)
                 : null;
 
-            if (
-                $resourceOwner instanceof ResourceOwnerInterface
-                // the record must belong to the OAuth account that is logging in
-                && hash_equals($userRecord['oauth_identifier'], $this->resourceServer->getOAuthIdentifier($resourceOwner))
-                && $this->resourceServer->userIsActive($resourceOwner)
-            ) {
-                $event = $this->eventDispatcher->dispatch(new UserLoginAttempted($resourceOwner, $userRecord));
-                if (!$event->isDenied()) {
-                    $result = 200;
+            if ($resourceOwner instanceof ResourceOwnerInterface) {
+                // the record must have one of its identities linked to exactly the OAuth account that is logging in
+                $identity = $this->identityRepository->findByIdentifier($this->resourceServer->getOAuthIdentifier($resourceOwner));
+                if (
+                    $identity !== null
+                    && (int)$identity['be_user'] === (int)($userRecord['uid'] ?? 0)
+                    && $this->resourceServer->userIsActive($resourceOwner)
+                ) {
+                    $event = $this->eventDispatcher->dispatch(new UserLoginAttempted($resourceOwner, $userRecord));
+                    if (!$event->isDenied()) {
+                        $this->identityRepository->touchLastLogin((int)$identity['uid']);
+                        $this->loginIdentityTracker->remember((int)$userRecord['uid'], (int)$identity['uid']);
+                        $result = 200;
+                    }
                 }
             }
         }
@@ -224,37 +234,58 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
         // Try to find the user first by its OAuth Identifier
         $record = $this->findUserByOauthIdentifier($user);
 
+        $linkingExistingUser = false;
         if ($record === null || $record === []) {
             // Username and e-mail are chosen by the account holder at the provider and
             // are no proof of identity, so existing users are only linked on explicit opt-in
             $record = $this->findUserByUsernameOrEmail($user);
 
             if ($record !== null && $record !== []) {
-                $linkedTo = (string)($record['oauth_identifier'] ?? '');
+                $alreadyLinked = $this->identityRepository->countByUser((int)$record['uid']) > 0;
                 $linkingEnabled = (bool)($this->extensionConfig['linkExistingUsers'] ?? false);
-                if ($linkedTo !== '' || !$linkingEnabled) {
+                if ($alreadyLinked || !$linkingEnabled) {
                     $this->logger->warning(
                         sprintf(
                             'Refused to link OAuth account "%s" to existing user "%s": %s',
                             $this->resourceServer->getOAuthIdentifier($user),
                             $record['username'],
-                            $linkedTo !== ''
-                                ? sprintf('the user is already linked to OAuth account "%s"', $linkedTo)
+                            $alreadyLinked
+                                ? 'the user already has a linked OAuth account'
                                 : 'linking of existing users is disabled (extension setting "linkExistingUsers")'
                         )
                     );
                     return null;
                 }
+                $linkingExistingUser = true;
+                $this->logger->warning(
+                    'Linking an existing user by username/e-mail is DEPRECATED and insecure unless the provider '
+                    . 'guarantees that both cannot be chosen or changed by the account holder. '
+                    . 'Let users link their accounts in the "OAuth2 identities" user setting instead '
+                    . 'and disable "linkExistingUsers".'
+                );
             }
         }
 
-        if ($record !== null && $record !== []) {
-            // previous user record found
-            $this->updateFoundUser($user, $record);
-            return $this->findUserByOauthIdentifier($user);
+        try {
+            if ($record !== null && $record !== []) {
+                // previous user record found
+                $this->updateFoundUser($user, $record);
+                if ($linkingExistingUser) {
+                    $this->identityRepository->insertForNewUser(
+                        (int)$record['uid'],
+                        $this->resourceServer->getProviderName(),
+                        $this->resourceServer->getOAuthIdentifier($user)
+                    );
+                }
+                return $this->findUserByOauthIdentifier($user);
+            }
+            // previous user record not found, insert a new record
+            $this->createUser($user);
+        } catch (UniqueConstraintViolationException) {
+            // a concurrent login claimed the identifier first, the unique index decides
+            $this->logger->warning('Refused to link OAuth account: identifier is already in use', ['identifier' => $this->resourceServer->getOAuthIdentifier($user)]);
+            return null;
         }
-        // previous user record not found, insert a new record
-        $this->createUser($user);
 
         return $this->findUserByOauthIdentifier($user);
     }
@@ -285,15 +316,17 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
 
     protected function findUserByOauthIdentifier(ResourceOwnerInterface $user): ?array
     {
+        $identity = $this->identityRepository->findByIdentifier($this->resourceServer->getOAuthIdentifier($user));
+        if ($identity === null) {
+            return [];
+        }
+
         $queryBuilder = $this->getQueryBuilderForTable($this->authInfo['db_user']['table']);
         $result = $queryBuilder
             ->select('*')
             ->from($this->authInfo['db_user']['table'])
             ->where(
-                $queryBuilder->expr()->eq(
-                    'oauth_identifier',
-                    $queryBuilder->createNamedParameter($this->resourceServer->getOAuthIdentifier($user))
-                ),
+                $queryBuilder->expr()->eq('uid', $queryBuilder->createNamedParameter((int)$identity['be_user'], Connection::PARAM_INT)),
                 ...array_filter([
                     QueryHelper::stripLogicalOperatorPrefix($this->authInfo['db_user']['check_pid_clause'] ?? ''),
                     $this->authInfo['db_user']['enable_clause'] ?? '',
@@ -347,7 +380,6 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
             'disable' => 0,
             'starttime' => 0,
             'endtime' => 0,
-            'oauth_identifier' => $this->resourceServer->getOAuthIdentifier($user),
             'password' => $saltingInstance->getHashedPassword(bin2hex(random_bytes(32))),
             'realName' => $this->generateRealName($this->extensionConfig['backendUserRealNameFormat'] ?? '%name%', $user->toArray()),
         ];
@@ -363,11 +395,15 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
         $this->eventDispatcher->dispatch($userProfileUpdated);
         $record = $userProfileUpdated->userRecord;
 
-        $queryBuilder = $this->getQueryBuilderForTable($this->authInfo['db_user']['table']);
-        $queryBuilder
-            ->insert($this->authInfo['db_user']['table'])
-            ->values($record)
-            ->executeStatement();
+        $connection = $this->connectionPool->getConnectionForTable($this->authInfo['db_user']['table']);
+        $connection->transactional(function () use ($connection, $record, $user): void {
+            $connection->insert($this->authInfo['db_user']['table'], $record);
+            $this->identityRepository->insertForNewUser(
+                (int)$connection->lastInsertId(),
+                $this->resourceServer->getProviderName(),
+                $this->resourceServer->getOAuthIdentifier($user)
+            );
+        });
     }
 
     protected function updateFoundUser(ResourceOwnerInterface $user, array $record): void
@@ -382,7 +418,6 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
                     'disable' => 0,
                     'starttime' => 0,
                     'endtime' => 0,
-                    'oauth_identifier' => $this->resourceServer->getOAuthIdentifier($user),
                     'realName' => $this->generateRealName($this->extensionConfig['backendUserRealNameFormat'] ?? '%name%', $user->toArray()),
                 ]
             );
@@ -397,8 +432,6 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
             }
 
             $record = $this->resourceServer->updateUserRecord($user, $record, $this->authInfo);
-        } else {
-            $record = array_merge($record, ['oauth_identifier' => $this->resourceServer->getOAuthIdentifier($user)]);
         }
 
         $userProfileUpdated = new UserProfileUpdated($user, $record);
@@ -417,6 +450,10 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
             );
 
         foreach ($record as $key => $value) {
+            // legacy column and inline counter are not ours to write here
+            if (in_array($key, ['oauth_identifier', 'oauth_identities'], true)) {
+                continue;
+            }
             $type = Connection::PARAM_STR;
             if ($key === 'uc') {
                 $type = Connection::PARAM_LOB;

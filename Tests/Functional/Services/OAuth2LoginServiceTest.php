@@ -11,7 +11,9 @@ declare(strict_types=1);
 
 namespace Mfc\OAuth2\Tests\Functional\Services;
 
+use Mfc\OAuth2\Domain\IdentityRepository;
 use Mfc\OAuth2\Exceptions\NotRegisteredException;
+use Mfc\OAuth2\Identity\LoginIdentityTracker;
 use Mfc\OAuth2\ResourceServer\Registry;
 use Mfc\OAuth2\Services\OAuth2LoginService;
 use Mfc\OAuth2\Tests\Functional\Fixtures\StubbedKeycloak;
@@ -100,7 +102,9 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
             $this->get(ExtensionConfiguration::class),
             $this->get(ConnectionPool::class),
             $this->get(EventDispatcherInterface::class),
-            $this->get(PasswordHashFactory::class)
+            $this->get(PasswordHashFactory::class),
+            $this->get(IdentityRepository::class),
+            $this->get(LoginIdentityTracker::class)
         );
         $service->setLogger(new NullLogger());
         $service->initAuth(
@@ -130,9 +134,20 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
             'email' => $email,
             'admin' => (int)$admin,
             'password' => 'not-a-valid-hash',
-            'oauth_identifier' => $oauthIdentifier,
         ]);
-        return (int)$connection->lastInsertId();
+        $uid = (int)$connection->lastInsertId();
+        if ($oauthIdentifier !== '') {
+            $this->get(IdentityRepository::class)->insertForNewUser($uid, explode('|', $oauthIdentifier)[0], $oauthIdentifier);
+        }
+        return $uid;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function identifiersOf(int $uid): array
+    {
+        return array_column($this->get(IdentityRepository::class)->findByUser($uid), 'identifier');
     }
 
     private function fetchBackendUser(int $uid): array
@@ -169,7 +184,7 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
         $login = $this->login(['sub' => 'eve-sub', 'preferred_username' => 'eve', 'email' => 'alice@example.com']);
 
         self::assertSame(100, $login['result']);
-        self::assertSame('keycloak|alice-sub', $this->fetchBackendUser($uid)['oauth_identifier']);
+        self::assertSame(['keycloak|alice-sub'], $this->identifiersOf($uid));
         self::assertSame(1, $this->countBackendUsers());
     }
 
@@ -185,7 +200,7 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
 
         self::assertSame(100, $first['result']);
         self::assertSame(100, $second['result']);
-        self::assertSame('', $this->fetchBackendUser($uid)['oauth_identifier']);
+        self::assertSame([], $this->identifiersOf($uid));
         self::assertSame(1, $this->countBackendUsers());
     }
 
@@ -199,7 +214,7 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
 
         self::assertSame(200, $login['result']);
         self::assertSame($uid, (int)$login['record']['uid']);
-        self::assertSame('keycloak|alice-sub', $this->fetchBackendUser($uid)['oauth_identifier']);
+        self::assertSame(['keycloak|alice-sub'], $this->identifiersOf($uid));
     }
 
     #[Test]
@@ -211,7 +226,7 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
         $login = $this->login(['sub' => 'eve-sub', 'preferred_username' => 'eve', 'email' => 'alice@example.com']);
 
         self::assertSame(100, $login['result']);
-        self::assertSame('keycloak|alice-sub', $this->fetchBackendUser($uid)['oauth_identifier']);
+        self::assertSame(['keycloak|alice-sub'], $this->identifiersOf($uid));
     }
 
     #[Test]
@@ -238,7 +253,7 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
 
         self::assertSame(200, $login['result']);
         self::assertNotSame($uid, (int)$login['record']['uid']);
-        self::assertSame('', $this->fetchBackendUser($uid)['oauth_identifier']);
+        self::assertSame([], $this->identifiersOf($uid));
     }
 
     #[Test]
@@ -291,5 +306,82 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
         $this->expectException(NotRegisteredException::class);
         $this->expectExceptionCode(1795527060);
         Registry::getResourceServerInstance('keycloak');
+    }
+
+    #[Test]
+    public function userWithSeveralIdentitiesCanLogInWithEachOfThem(): void
+    {
+        $this->registerKeycloak();
+        $uid = $this->createBackendUser('alice', 'alice@example.com', false, 'keycloak|alice-old');
+        $this->get(IdentityRepository::class)->insertForNewUser($uid, 'keycloak', 'keycloak|alice-new');
+
+        $old = $this->login(['sub' => 'alice-old', 'preferred_username' => 'x', 'email' => 'x@example.com']);
+        $new = $this->login(['sub' => 'alice-new', 'preferred_username' => 'y', 'email' => 'y@example.com']);
+
+        self::assertSame(200, $old['result']);
+        self::assertSame(200, $new['result']);
+        self::assertSame($uid, (int)$old['record']['uid']);
+        self::assertSame($uid, (int)$new['record']['uid']);
+        self::assertSame(1, $this->countBackendUsers());
+    }
+
+    #[Test]
+    public function successfulLoginIsRecordedOnTheIdentity(): void
+    {
+        $this->registerKeycloak();
+        $uid = $this->createBackendUser('alice', 'alice@example.com', false, 'keycloak|alice-sub');
+
+        $this->login(['sub' => 'alice-sub', 'preferred_username' => 'alice', 'email' => 'alice@example.com']);
+
+        $identity = $this->get(IdentityRepository::class)->findByUser($uid)[0];
+        self::assertGreaterThan(0, (int)$identity['last_login']);
+    }
+
+    #[Test]
+    public function identifiersThatOnlyDifferInCaseAreDifferentIdentities(): void
+    {
+        $this->registerKeycloak();
+        $uid = $this->createBackendUser('alice', 'alice@example.com', true, 'keycloak|Alice-Sub');
+
+        $login = $this->login(['sub' => 'alice-sub', 'preferred_username' => 'mallory', 'email' => 'mallory@example.com']);
+
+        // the other-cased subject is a new, non-admin user, never the admin
+        self::assertSame(200, $login['result']);
+        self::assertNotSame($uid, (int)$login['record']['uid']);
+        self::assertSame(0, (int)$login['record']['admin']);
+    }
+
+    #[Test]
+    public function newUserGetsItsIdentityStored(): void
+    {
+        $this->registerKeycloak();
+
+        $login = $this->login(['sub' => 'bob-sub', 'preferred_username' => 'bob', 'email' => 'bob@example.com']);
+
+        self::assertSame(['keycloak|bob-sub'], $this->identifiersOf((int)$login['record']['uid']));
+    }
+
+    #[Test]
+    public function identityOfDeletedUserCannotLogIn(): void
+    {
+        $this->registerKeycloak();
+        $uid = $this->createBackendUser('alice', 'alice@example.com', true, 'keycloak|alice-sub');
+        $this->get(ConnectionPool::class)->getConnectionForTable('be_users')->update('be_users', ['deleted' => 1], ['uid' => $uid]);
+
+        $login = $this->login(['sub' => 'alice-sub', 'preferred_username' => 'alice', 'email' => 'alice@example.com']);
+
+        self::assertSame(100, $login['result']);
+    }
+
+    #[Test]
+    public function userWithLinkedIdentityIsNotLinkedAgainByUsernameEvenWhenLinkingIsEnabled(): void
+    {
+        $this->registerKeycloak(null, ['linkExistingUsers' => '1']);
+        $uid = $this->createBackendUser('alice', 'alice@example.com', true, 'keycloak|alice-sub');
+
+        $login = $this->login(['sub' => 'eve-sub', 'preferred_username' => 'alice', 'email' => 'eve@example.com']);
+
+        self::assertSame(100, $login['result']);
+        self::assertSame(['keycloak|alice-sub'], $this->identifiersOf($uid));
     }
 }

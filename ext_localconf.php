@@ -28,6 +28,10 @@ defined('TYPO3') || die();
     ]
 );
 
+// identities may only be created by a completed OAuth round trip, see IdentityGuard
+$GLOBALS['TYPO3_CONF_VARS']['SC_OPTIONS']['t3lib/class.t3lib_tcemain.php']['processDatamapClass'][1766000000] = \Mfc\OAuth2\DataHandler\IdentityGuard::class;
+$GLOBALS['TYPO3_CONF_VARS']['SC_OPTIONS']['t3lib/class.t3lib_tcemain.php']['processCmdmapClass'][1766000000] = \Mfc\OAuth2\DataHandler\IdentityGuard::class;
+
 $enableBackendLogin = (bool)\TYPO3\CMS\Core\Utility\GeneralUtility::makeInstance(
     \TYPO3\CMS\Core\Configuration\ExtensionConfiguration::class
 )->get('oauth2', 'enableBackendLogin');
