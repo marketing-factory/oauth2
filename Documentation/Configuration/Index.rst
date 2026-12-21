@@ -182,4 +182,5 @@ the login always agree:
 * Refused logins are logged at info level.
 
 If you use the OAuth2 login through your own login link while ``enableBackendLogin`` is off, enable the setting.
-The ``'enabled'`` option of a single resource server works as before.
+The setting only concerns logging in. Backend users who are already logged in can still link and unlink their
+identities (:ref:`identities-linking`), and the ``'enabled'`` option of a single resource server works as before.
