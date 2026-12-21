@@ -53,4 +53,5 @@ Generic OAuth 2.0 authentication and authorization for TYPO3 CMS
         Introduction/Index
         Installation/Index
         Configuration/Index
+        Identities/Index
         Support/Index

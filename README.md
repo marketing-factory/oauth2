@@ -14,6 +14,7 @@ This extension provides OAuth 2.0 authentication for TYPO3 installations.
 
 - Can automatically create new backend users
 - Certain OAuth resource servers can control admin permissions and assign backend group memberships
+- Several OAuth2 identities per backend user. Users can link and unlink their accounts themselves, e.g. to switch to another identity provider
 
 
 
