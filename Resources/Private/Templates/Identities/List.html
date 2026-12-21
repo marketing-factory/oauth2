@@ -1,0 +1,74 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers" data-namespace-typo3-fluid="true">
+<f:layout name="Module" />
+
+<f:section name="Content">
+    <f:be.pageRenderer includeJavaScriptModules="{0: '@mfc/oauth2/link-identity.js'}" />
+    <h1><f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.module.title" /></h1>
+    <p><f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.intro" /></p>
+
+    <f:if condition="!{isFresh}">
+        <div class="alert alert-warning">
+            <f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.stale" arguments="{0: maxAgeMinutes}" />
+        </div>
+    </f:if>
+
+    <f:if condition="{identities}">
+        <f:then>
+            <div class="table-fit">
+                <table class="table table-striped table-hover">
+                    <thead>
+                        <tr>
+                            <th><f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.provider" /></th>
+                            <th><f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.identifier" /></th>
+                            <th><f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.last_login" /></th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <f:for each="{identities}" as="identity">
+                            <tr>
+                                <td>
+                                    {identity.providerTitle}
+                                    <f:if condition="{identity.uid} == {currentIdentity}">
+                                        <span class="badge badge-info"><f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.current" /></span>
+                                    </f:if>
+                                </td>
+                                <td><code>{identity.identifier}</code></td>
+                                <td>
+                                    <f:if condition="{identity.last_login}">
+                                        <f:then><f:format.date format="Y-m-d H:i">{identity.last_login}</f:format.date></f:then>
+                                        <f:else><f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.never" /></f:else>
+                                    </f:if>
+                                </td>
+                                <td class="text-end">
+                                    <form action="{unlinkUri}" method="post" class="d-inline">
+                                        <input type="hidden" name="identity" value="{identity.uid}">
+                                        <button type="submit" class="btn btn-default btn-sm"
+                                                {f:if(condition: '!{canUnlink} || !{isFresh}', then: 'disabled="disabled"')}
+                                                {f:if(condition: '!{canUnlink}', then: 'title="{f:translate(key: \'LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.unlink.last\')}"')}>
+                                            <f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.unlink.button" />
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        </f:for>
+                    </tbody>
+                </table>
+            </div>
+        </f:then>
+        <f:else>
+            <div class="alert alert-info"><f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.none" /></div>
+        </f:else>
+    </f:if>
+
+    <h2><f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.link.heading" /></h2>
+    <f:for each="{providers}" as="provider">
+        <form action="{startUri}" method="post" class="d-inline" data-oauth2-link target="_top">
+            <input type="hidden" name="provider" value="{provider.identifier}">
+            <button type="submit" class="btn btn-primary" {f:if(condition: '!{isFresh}', then: 'disabled="disabled"')}>
+                <f:translate key="LLL:EXT:oauth2/Resources/Private/Language/locallang.xlf:identities.link.button" arguments="{0: provider.title}" />
+            </button>
+        </form>
+    </f:for>
+</f:section>
+</html>

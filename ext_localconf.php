@@ -32,6 +32,12 @@ defined('TYPO3') || die();
 $GLOBALS['TYPO3_CONF_VARS']['SC_OPTIONS']['t3lib/class.t3lib_tcemain.php']['processDatamapClass'][1766000000] = \Mfc\OAuth2\DataHandler\IdentityGuard::class;
 $GLOBALS['TYPO3_CONF_VARS']['SC_OPTIONS']['t3lib/class.t3lib_tcemain.php']['processCmdmapClass'][1766000000] = \Mfc\OAuth2\DataHandler\IdentityGuard::class;
 
+$GLOBALS['TYPO3_CONF_VARS']['SYS']['formEngine']['nodeRegistry'][1766000000] = [
+    'nodeName' => 'oauth2Identities',
+    'priority' => 40,
+    'class' => \Mfc\OAuth2\Form\UserSettingsIdentities::class,
+];
+
 $enableBackendLogin = (bool)\TYPO3\CMS\Core\Utility\GeneralUtility::makeInstance(
     \TYPO3\CMS\Core\Configuration\ExtensionConfiguration::class
 )->get('oauth2', 'enableBackendLogin');

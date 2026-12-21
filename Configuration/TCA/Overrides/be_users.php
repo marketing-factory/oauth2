@@ -8,6 +8,7 @@ declare(strict_types=1);
  * For the full copyright and license information, please read the
  * LICENSE file that was distributed with this source code.
  */
+use Mfc\OAuth2\Form\UserSettingsIdentities;
 use TYPO3\CMS\Core\Utility\ExtensionManagementUtility;
 
 /*
@@ -56,5 +57,27 @@ call_user_func(function (): void {
 
     ExtensionManagementUtility::addTCAcolumns('be_users', $columns);
     ExtensionManagementUtility::addToAllTCAtypes('be_users', 'oauth_identities');
+
+    // User settings: TYPO3 v14 has a TCA based API, v13 only knows the global array
+    if (method_exists(ExtensionManagementUtility::class, 'addUserSetting')) {
+        ExtensionManagementUtility::addUserSetting(
+            'oauth2Identities',
+            [
+                'label' => $ll . 'usersettings.oauth_identities',
+                'config' => [
+                    'type' => 'none',
+                    'renderType' => 'oauth2Identities',
+                ],
+            ],
+            'after:mfaProviders'
+        );
+    } else {
+        $GLOBALS['TYPO3_USER_SETTINGS']['columns']['oauth2Identities'] = [
+            'type' => 'user',
+            'userFunc' => UserSettingsIdentities::class . '->renderLegacy',
+            'label' => $ll . 'usersettings.oauth_identities',
+        ];
+        ExtensionManagementUtility::addFieldsToUserSettings('oauth2Identities', 'after:mfaProviders');
+    }
 
 });
