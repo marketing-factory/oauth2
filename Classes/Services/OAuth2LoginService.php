@@ -52,7 +52,7 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
 
     public function __construct(
         private ResponseFactoryInterface $responseFactory,
-        ExtensionConfiguration $extensionConfiguration,
+        private readonly ExtensionConfiguration $extensionConfiguration,
         private readonly ConnectionPool $connectionPool,
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly PasswordHashFactory $passwordHashFactory,
@@ -81,6 +81,16 @@ class OAuth2LoginService extends AbstractAuthenticationService implements Logger
     public function getUser(): ?array
     {
         if (LoginType::tryFrom($this->login['status'] ?? '') !== LoginType::LOGIN) {
+            return null;
+        }
+
+        // "enableBackendLogin" switches the OAuth2 backend login off as a whole. ext_localconf.php then
+        // does not register the login provider, so logins must be refused as well: ones started by URL
+        // (bookmark) as well as ones in progress when the setting gets switched off. Read on every call
+        // (not from the snapshot above), so it also holds for long-running PHP processes. Same cast as
+        // in ext_localconf.php, so button and login always agree.
+        if (!(bool)($this->extensionConfiguration->get('oauth2')['enableBackendLogin'] ?? false)) {
+            $this->logger->info('OAuth2 backend login refused: the extension setting "enableBackendLogin" is disabled.');
             return null;
         }
 

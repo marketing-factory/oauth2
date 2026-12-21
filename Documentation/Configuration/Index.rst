@@ -137,3 +137,19 @@ returns whether the user is an administrator:
 A resource server registered with ``'enabled' => false`` (or without the ``enabled`` option, which defaults to
 ``false``) used to be hidden on the login screen only. Logging in with it by calling the login URL directly still
 worked. Now such logins are refused. Servers you rely on must be registered with ``'enabled' => true``.
+
+**"Enable Backend Login" now switches the OAuth2 login off as a whole**
+
+The extension setting ``enableBackendLogin`` used to decide only whether the OAuth2 button is shown on the login
+screen. A login started by calling the login URL directly (for example from a bookmark) still redirected to the
+provider and logged the user in, although the setting was off. Now the login follows the setting, so the button and
+the login always agree:
+
+* With the setting off, nobody can start an OAuth2 login: the login URL does not redirect to the provider anymore.
+* The setting is evaluated on every login request. If you switch it off while a user is at the provider, that login is
+  refused when the provider sends the user back: nobody is logged in and no backend user is created.
+* An empty or missing value counts as off, like it does for the button.
+* Refused logins are logged at info level.
+
+If you use the OAuth2 login through your own login link while ``enableBackendLogin`` is off, enable the setting.
+The ``'enabled'`` option of a single resource server works as before.

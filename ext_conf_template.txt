@@ -1,4 +1,4 @@
-# cat=gitlab; type=boolean; label=Enable Backend Login
+# cat=gitlab; type=boolean; label=Enable Backend Login: Show the OAuth2 login on the backend login screen and accept OAuth2 logins. If disabled, no OAuth2 login can be started or completed.
 enableBackendLogin = 0
 
 # cat=gitlab; type=boolean; label=override existing user

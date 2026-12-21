@@ -41,6 +41,7 @@ final class OAuth2LoginServiceTest extends FunctionalTestCase
     protected array $configurationToUseInTestInstance = [
         'EXTENSIONS' => [
             'oauth2' => [
+                'enableBackendLogin' => '1',
                 'overrideUser' => '0',
                 'linkExistingUsers' => '0',
                 'backendUserRealNameFormat' => '%name%',
