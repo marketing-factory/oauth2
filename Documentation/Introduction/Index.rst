@@ -19,6 +19,7 @@ More information: `Read more (DE) <https://www.marketing-factory.de/technologie/
 Features
 --------
 * Can automatically create new backend users
+* Several OAuth2 identities per backend user, which users can link and unlink themselves (:ref:`identities`)
 * Certain OAuth resource servers can control admin permissions and assign backend group memberships
 
 

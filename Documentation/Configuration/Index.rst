@@ -45,8 +45,37 @@ or to the equivalent page on your self-hosted GitLab server.
 
 When creating the application within GitLab, you might need the following information:
 
-* Redirect URI: ``<your-domain-here>/typo3/index.php``
+* Redirect URI: ``<your-domain-here>/typo3/index.php``, plus ``<your-domain-here>/typo3/oauth2/identity/callback``
+  if users shall link their accounts themselves (:ref:`identities-redirect-uri`)
 * Scopes: ``api``, ``read_user``, ``openid``
+
+
+.. _configuration-display-name:
+
+Naming a provider in the backend
+--------------------------------
+
+The text given as second argument of ``Registry::addServer()`` is shown on the **login screen** (for example
+*Login with GitLab*). Wherever the provider is shown **inside the backend** (user settings, the page for linking
+accounts), its *display name* is used. Set it with the optional ``displayName`` option:
+
+.. code-block:: php
+
+   \Mfc\OAuth2\ResourceServer\Registry::addServer(
+       'sso',
+       'Login with SSO',
+       \Mfc\OAuth2\ResourceServer\Keycloak::class,
+       [
+           'enabled' => true,
+           'displayName' => 'Company SSO', // optional
+           'arguments' => [ /* ... */ ],
+       ]
+   );
+
+Without ``displayName`` the generic name of the implementation is used (*GitLab*, *Keycloak*). Custom resource servers
+that extend ``AbstractResourceServer`` can override the static method ``getDefaultDisplayName()``, otherwise
+the class name is used. Implementations that do not extend it fall back to the login screen text. Existing
+registrations keep working unchanged.
 
 
 .. _configuration-custom-provider:
@@ -107,14 +136,15 @@ existing accounts. Now:
 
 * A user is only logged in if the backend user is linked to exactly the OAuth account that signed in.
 * Existing backend users are only linked by username or e-mail address if the extension setting
-  ``linkExistingUsers`` is enabled (disabled by default). Enable it only if your provider guarantees that users
-  can neither choose nor change their username and e-mail address.
+  ``linkExistingUsers`` is enabled (disabled by default). **This setting is deprecated**, see
+  :ref:`identities-deprecation`: let users link their accounts themselves instead (:ref:`identities-linking`).
 * A backend user that is already linked to another OAuth account is never linked again.
 * Empty usernames and e-mail addresses never match an existing user.
 * Refused logins are logged as warnings.
 
-Users that were linked before the update are not affected. Check ``be_users.oauth_identifier`` for accounts that
-existed before OAuth was enabled: any value there means the account was linked by username or e-mail address.
+Users that were linked before the update are not affected. Check ``be_users.oauth_identifier`` (before running the
+upgrade wizard, see :ref:`identities-update`) or the table ``tx_oauth2_identities`` for accounts that existed before
+OAuth was enabled: an identity there means the account was linked by username or e-mail address.
 
 **Keycloak: administrators require an** ``isAdmin`` **callable**
 
